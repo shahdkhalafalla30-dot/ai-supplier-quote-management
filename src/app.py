@@ -200,7 +200,7 @@ def get_db_connection():
         host="aws-0-eu-west-1.pooler.supabase.com",
         database="postgres",
         user="postgres.cpecpyfwmvrcdlaubrjy",
-        password="6nYu3p@U_tWVQzL",
+        password=os.getenv("DB_PASSWORD", "YOUR_DB_PASSWORD_HERE"),
         port="6543",
         sslmode="require"
     )
