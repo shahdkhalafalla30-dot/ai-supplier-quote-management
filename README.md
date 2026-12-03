@@ -1,51 +1,22 @@
-# AI Supplier & Quote Management System
+ProcureFlow — AI Supplier & Quote Management SystemAn end-to-end AI-powered procurement automation platform built under the Digital Egypt Pioneers Initiative (DEPI) (Track: AI & Data Science - AI Automation Workflow with N8N Professional). ProcureFlow automates the full purchasing lifecycle—from request intake and RFQ dispatching to forensic PDF extraction, multi-currency comparison, human-in-the-loop approval, and Purchase Order (PO) generation.Project OverviewProcureFlow eliminates manual procurement bottlenecks by combining Large Language Model (LLM) agents for unstructured PDF extraction and technical specification matching with deterministic JavaScript validation rules and mandatory human approval checkpoints.End-to-End Automation Workflows (WF1 – WF4 + Timeout Handler)WF1 — Purchase Request Intake & Deduplication (POST /webhook/new-purchase-request): Validates incoming request payloads, prevents duplicate active submissions (HTTP 409), logs initial state transitions in audit_logs, and triggers WF2.WF2 — Spec Atomization & RFQ Dispatch (Sub-workflow): Uses Google Gemini to decompose item specifications into atomic requirements (spec_requirements), scores and selects the top 3 active suppliers by category and rating, dispatches RFQs via Gmail, and tracks invitations in rfq_invitations.WF3 — Forensic Extraction, Compliance & Ranking (POST /webhook/supplier-quote-upload & Gmail Trigger): Verifies %PDF- headers and SHA-256 file hashes, stores PDFs in Supabase Storage, extracts structured JSON with verbatim evidence_snippet proofs via Gemini, executes deterministic arithmetic/VAT/shipping risk checks (quote_flags), evaluates spec compliance (quote_spec_checks), converts currencies to USD via Frankfurter FX API, and ranks clean offers using a weighted 100-point scoring model.WF4 — Human Approval & Atomic PO Issuance (POST /webhook/approve-quote): Enforces mandatory decision reasons for flagged or rejected quotes, executes an atomic PostgreSQL CTE to generate Purchase Orders (PO-YYYY-XXXXX), renders and emails the official HTML PO to the winning supplier, and marks the request COMPLETED.Scheduled Timeout Handler (Schedule Trigger): Periodically checks rfq_invitations past their deadline_date so requests proceed to comparison without deadlocking on unresponsive suppliers.Main Features6-Page Interactive Dashboard (app.py): Overview analytics pipeline, itemized Purchase Request creation, Supplier directory management, direct PDF Quotation uploads, Human-in-the-Loop Approvals, and Purchase Order tracking.Hybrid AI + Deterministic Forensic Auditing: Catches line-item arithmetic errors, subtotal mismatches, excessive shipping costs (>20%), omitted VAT, expired quotes, and unverified AI snippets before ranking.Live Multi-Currency Normalization: Converts quotations (e.g., USD, EUR, EGP, GBP) to USD using real-time exchange rates.Weighted Supplier Scoring (100 Points): Evaluates eligible quotations across Net Price (40%), Technical Spec Compliance (25%), Delivery Lead Time (15%), Supplier Rating (10%), and Payment Terms (10%).Complete Auditability & Deduplication: Uses SHA-256 binary hashing (quote_files), PostgreSQL transactional integrity (commit/rollback and atomic CTEs), and full state logging (audit_logs).Technology StackFrontend Dashboard: Python, Streamlit, Pandas, psycopg2Workflow Orchestration: n8n (Webhooks, Sub-workflows, Schedule Triggers, JavaScript Code Nodes)AI & LLM Agents: Google Gemini (@n8n/n8n-nodes-langchain) with Structured Output ParsingDatabase & Object Storage: Supabase (PostgreSQL relational schema with 11 tables + view_quote_comparisons, and quotes storage bucket)External Integrations: Gmail API (OAuth2) & Frankfurter Exchange Rate APIProject Structureai-supplier-quote-management/
+├── app.py                              # Streamlit 6-page web application
+├── requirements.txt                    # Python dependencies
+├── workflows/
+│   └── ai_supplier_workflows.json      # Exported n8n workflows (WF1–WF4 + Timeout Handler)
+├── database/
+│   └── schema.sql                      # PostgreSQL tables, constraints, and comparison view
+├── docs/
+│   ├── ProcureFlow_Project_Documentation.pdf   # Full DEPI 7-section project documentation
+│   └── ProcureFlow_DEPI_Infographic.pdf        # 16:9 presentation roadmap infographic
+├── tests/                              # Sample synthetic PDF quotations & test scenarios
+└── README.md                           # Project overview and setup guide
+Installation & Execution Guide1. PrerequisitesPython 3.10+Active Supabase project (PostgreSQL database + quotes storage bucket)n8n instance (Cloud or Self-Hosted) with credentials configured for PostgreSQL, Supabase API, Google Gemini API, and Gmail OAuth22. Local Setup (Streamlit Dashboard)# Clone the repository
+git clone https://github.com/shahdkhalafalla30-dot/ai-supplier-quote-management.git
+cd ai-supplier-quote-management
 
-An AI-powered system for managing supplier quotations, extracting quotation data, and comparing offers to support purchasing decisions.
+# Install dependencies
+pip install -r requirements.txt
 
-## Project Overview
-
-The system automates the purchasing quotation process, from receiving purchase requests to comparing supplier offers.
-
-It uses AI to extract important information from quotation documents and helps the procurement team make informed decisions.
-
-## Main Features
-
-- Validate purchase requests.
-- Match purchase requests with suitable suppliers.
-- Send Requests for Quotation (RFQs) to suppliers.
-- Process supplier quotations and PDF documents.
-- Extract quotation information using AI.
-- Compare supplier offers based on price and other terms.
-- Require human approval before generating a purchase order.
-
-## Planned Technologies
-
-- **n8n:** Workflow automation.
-- **PostgreSQL:** Database management.
-- **Azure AI Document Intelligence:** Document and PDF extraction.
-- **OpenAI API:** AI-assisted processing.
-
-## Project Structure
-
-- `docs/` — Project documentation and team tasks.
-- `n8n-workflows/` — Planned automation workflows.
-- `database/` — Database planning and schema documentation.
-- `ai-extraction/` — AI extraction documentation.
-- `tests/` — Planned test cases.
-
-## Team Collaboration
-
-The project is developed by a team of four members. Each member is responsible for an assigned part of the system.
-
-See `docs/team-tasks.md` for team responsibilities.
-
-## Safety and Validation
-
-- Use synthetic data during development.
-- Never commit API keys, passwords, or other secrets.
-- Review uncertain AI-extracted values manually.
-- Human approval is required before generating a purchase order.
-
-## Project Status
-
-Currently in the planning and repository setup phase. Implementation and testing are planned next.
+# Run the Streamlit dashboard
+streamlit run app.py
+3. Workflow Setup (n8n)Import workflows/ai_supplier_workflows.json into your n8n workspace.Link your PostgreSQL, Supabase, Google Gemini, and Gmail credentials to the corresponding nodes.Update the webhook base URLs in app.py (WEBHOOK_URL, QUOTE_UPLOAD_WEBHOOK_URL, APPROVE_WEBHOOK_URL) to match your active n8n webhook endpoints and activate the workflow.Team Collaboration & RolesDeveloped by a team of four under DEPI (AI & Data Science Track), with collaborative ownership across the PostgreSQL Database Schema and Streamlit Dashboard (app.py):Team MemberPrimary ResponsibilityAhmed AbdelghanyWF4 Engineer: Human-in-the-loop approval validation, atomic SQL CTE Purchase Order generation, HTML PO rendering, and supplier dispatch; co-contributor to Database & Streamlit UI.Seleem SalahWF1 & WF2 Engineer: Request intake & duplicate prevention (WF1), Gemini specification atomization, supplier scoring, and RFQ email dispatching (WF2); co-contributor to Database & Streamlit UI.Shahd SolimanWF3 Co-Engineer: PDF intake, SHA-256 deduplication, Gemini forensic extraction, JS arithmetic/VAT risk flagging (quote_flags), FX conversion, and ranking; co-contributor to Database & Streamlit UI.Hasnaa AymanWF3 Co-Engineer & QA: Specification compliance evaluation (quote_spec_checks), comparison reporting, synthetic test datasets, and documentation; co-contributor to Database & Streamlit UI.Safety, Governance & ValidationHuman-in-the-Loop Gate: No Purchase Order can be issued automatically; human approval is strictly required, and any quotation flagged with needs_review = true or rejected requires an explicit written decision_reason.Cryptographic & Transactional Integrity: Uploaded PDFs are validated for %PDF- headers and hashed with SHA-256 to prevent duplicate entries.Credential Hygiene: Production deployments should load database passwords and API keys via environment variables / secret managers rather than hardcoding credentials.Project StatusCompleted & Ready for Final Defense (December 2026) — All four automation workflows, scheduled timeout handling, Supabase schema, Streamlit dashboard, end-to-end test cases, DEPI documentation, and 16:9 infographic have been implemented and verified.
