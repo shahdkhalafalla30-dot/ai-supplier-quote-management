@@ -1,185 +1,203 @@
--- تفعيل إضافة الـ UUID لتوليد معرّفات فريدة
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- -------------------------------------------------------------
--- 1. جدول الموردين (Suppliers)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS suppliers (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    phone VARCHAR(50),
-    category VARCHAR(100) NOT NULL,
-    rating NUMERIC(2, 1) DEFAULT 5.0,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE approvals (
+  decision_reason text,
+  decided_at timestamp with time zone,
+  decision character varying NOT NULL,
+  approver_name character varying NOT NULL,
+  selected_quote_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  id uuid NOT NULL,
+  approver_email character varying NOT NULL
 );
 
--- -------------------------------------------------------------
--- 2. جدول طلبات الشراء الداخلية (Purchase Requests)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS purchase_requests (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    title VARCHAR(255) NOT NULL,
-    department VARCHAR(100) NOT NULL,
-    requested_by VARCHAR(150) NOT NULL,
-    category VARCHAR(100) NOT NULL,
-    target_delivery_date DATE,
-    estimated_budget NUMERIC(12, 2),
-    currency VARCHAR(10) DEFAULT 'USD',
-    status VARCHAR(50) DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'RFQ_SENT', 'COMPARING', 'APPROVED', 'REJECTED', 'COMPLETED')),
-    notes TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE audit_logs (
+  operation_reference character varying,
+  old_state jsonb,
+  new_state jsonb,
+  created_at timestamp with time zone,
+  actor character varying NOT NULL,
+  id uuid NOT NULL,
+  action character varying NOT NULL
 );
 
--- -------------------------------------------------------------
--- 3. جدول بنود طلب الشراء التفصيلية (Purchase Request Items)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS purchase_request_items (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    request_id UUID NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
-    item_name VARCHAR(255) NOT NULL,
-    specifications TEXT,
-    quantity INTEGER NOT NULL CHECK (quantity > 0),
-    unit VARCHAR(50) DEFAULT 'pcs'
+CREATE TABLE purchase_orders (
+  quote_id uuid NOT NULL,
+  id uuid NOT NULL,
+  approval_id uuid NOT NULL,
+  issued_at timestamp with time zone,
+  supplier_id uuid NOT NULL,
+  final_amount numeric NOT NULL,
+  currency character varying NOT NULL,
+  pdf_path text,
+  po_number character varying NOT NULL
 );
 
--- -------------------------------------------------------------
--- 4. جدول دعوات طلبات عروض الأسعار (RFQ Invitations)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS rfq_invitations (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    request_id UUID NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
-    supplier_id UUID NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
-    sent_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    status VARCHAR(50) DEFAULT 'SENT' CHECK (status IN ('SENT', 'RESPONDED', 'OVERDUE', 'NEEDS_REVIEW')),
-    deadline_date DATE
+CREATE TABLE purchase_request_items (
+  quantity integer NOT NULL,
+  id uuid NOT NULL,
+  unit character varying,
+  specifications text,
+  item_name character varying NOT NULL,
+  request_id uuid NOT NULL
 );
 
--- -------------------------------------------------------------
--- 5. جدول عروض الأسعار المستخرجة (Supplier Quotations)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS quotes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    rfq_invitation_id UUID REFERENCES rfq_invitations(id) ON DELETE SET NULL,
-    request_id UUID NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
-    supplier_id UUID NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
-    quotation_reference VARCHAR(100),
-    quotation_date DATE,
-    total_price NUMERIC(12, 2) NOT NULL,
-    discount NUMERIC(12, 2) DEFAULT 0.00,
-    shipping_cost NUMERIC(12, 2) DEFAULT 0.00,
-    currency VARCHAR(10) NOT NULL,
-    delivery_time VARCHAR(100),
-    warranty_period VARCHAR(100),
-    payment_terms TEXT,
-    quote_valid_until DATE,
-    document_url TEXT NOT NULL,
-    raw_ai_extraction JSONB,
-    needs_review BOOLEAN DEFAULT FALSE,
-    review_reason TEXT,
-    status VARCHAR(50) DEFAULT 'RECEIVED' CHECK (status IN ('RECEIVED', 'UNDER_REVIEW', 'SELECTED', 'REJECTED')),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE purchase_requests (
+  title character varying NOT NULL,
+  notes text,
+  id uuid NOT NULL,
+  estimated_budget numeric,
+  created_at timestamp with time zone,
+  department character varying NOT NULL,
+  target_delivery_date date,
+  requested_by character varying NOT NULL,
+  category character varying NOT NULL,
+  currency character varying,
+  status character varying
 );
 
--- -------------------------------------------------------------
--- 6. جدول بنود عرض السعر (Quotation Items)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS quote_items (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    quote_id UUID NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
-    item_description VARCHAR(255) NOT NULL,
-    quantity INTEGER NOT NULL CHECK (quantity > 0),
-    unit_price NUMERIC(12, 2) NOT NULL,
-    total_line_price NUMERIC(12, 2) NOT NULL
+CREATE TABLE quote_files (
+  file_hash character varying NOT NULL,
+  original_filename character varying NOT NULL,
+  file_path text NOT NULL,
+  quote_id uuid,
+  id uuid NOT NULL,
+  received_at timestamp with time zone,
+  file_type character varying
 );
 
--- -------------------------------------------------------------
--- 7. جدول مرفقات وملفات العروض الأصلية (Quote Files)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS quote_files (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    quote_id UUID REFERENCES quotes(id) ON DELETE CASCADE,
-    file_path TEXT NOT NULL,
-    original_filename VARCHAR(255) NOT NULL,
-    file_type VARCHAR(100),
-    file_hash VARCHAR(64) NOT NULL UNIQUE,
-    received_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE quote_flags (
+  message text NOT NULL,
+  evidence_snippet text,
+  severity text NOT NULL,
+  quote_id uuid NOT NULL,
+  id uuid NOT NULL,
+  flag_code text NOT NULL,
+  resolved_by text,
+  created_at timestamp with time zone,
+  field_name text,
+  resolution_note text,
+  resolved_at timestamp with time zone,
+  is_resolved boolean
 );
 
--- -------------------------------------------------------------
--- 8. جدول سجل الموافقات البشرية (Approval Records)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS approvals (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    request_id UUID NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
-    selected_quote_id UUID NOT NULL REFERENCES quotes(id) ON DELETE RESTRICT,
-    approver_name VARCHAR(150) NOT NULL,
-    approver_email VARCHAR(255) NOT NULL,
-    decision VARCHAR(50) NOT NULL CHECK (decision IN ('APPROVED', 'REJECTED')),
-    decision_reason TEXT,
-    decided_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE quote_items (
+  id uuid NOT NULL,
+  total_line_price numeric NOT NULL,
+  quote_id uuid NOT NULL,
+  item_description character varying NOT NULL,
+  request_item_id uuid,
+  quantity integer NOT NULL,
+  unit_price numeric NOT NULL
 );
 
--- -------------------------------------------------------------
--- 9. جدول أوامر الشراء النهائية (Purchase Orders)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS purchase_orders (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    po_number VARCHAR(100) NOT NULL UNIQUE,
-    approval_id UUID NOT NULL UNIQUE REFERENCES approvals(id) ON DELETE RESTRICT,
-    quote_id UUID NOT NULL REFERENCES quotes(id) ON DELETE RESTRICT,
-    supplier_id UUID NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
-    final_amount NUMERIC(12, 2) NOT NULL,
-    currency VARCHAR(10) NOT NULL,
-    pdf_path TEXT,
-    issued_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE quote_spec_checks (
+  id uuid NOT NULL,
+  quote_id uuid NOT NULL,
+  requirement_id uuid NOT NULL,
+  quote_item_id uuid,
+  needs_human_review boolean NOT NULL,
+  reviewed_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL,
+  status text NOT NULL,
+  evidence_snippet text,
+  evaluation_reason text,
+  equivalence_suggestion text,
+  human_override_status text,
+  human_override_reason text,
+  reviewed_by text
 );
 
--- -------------------------------------------------------------
--- 10. جدول سجلات التدقيق والحوكمة (Audit Logs)
--- -------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    actor VARCHAR(150) NOT NULL,
-    action VARCHAR(100) NOT NULL,
-    operation_reference VARCHAR(100),
-    old_state JSONB,
-    new_state JSONB,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE quotes (
+  delivery_time character varying,
+  warranty_period character varying,
+  payment_terms text,
+  rfq_invitation_id uuid,
+  created_at timestamp with time zone,
+  confidence_score numeric,
+  evidence_snippets jsonb,
+  needs_review boolean,
+  vat_amount numeric,
+  item_coverage_pct numeric,
+  spec_compliance_pct numeric,
+  raw_ai_extraction jsonb,
+  shipping_cost numeric,
+  status character varying,
+  review_reason text,
+  total_price numeric NOT NULL,
+  document_url text NOT NULL,
+  quotation_reference character varying,
+  currency character varying NOT NULL,
+  id uuid NOT NULL,
+  discount numeric,
+  rfq_id uuid,
+  quote_valid_until date,
+  request_id uuid NOT NULL,
+  supplier_id uuid NOT NULL,
+  quotation_date date,
+  extraction_mode text
 );
 
--- -------------------------------------------------------------
--- 11. جدول عرض مقارنة الأسعار البرمجية (View)
--- -------------------------------------------------------------
-CREATE OR REPLACE VIEW view_quote_comparisons AS
-SELECT 
-    pr.id AS request_id,
-    pr.title AS request_title,
-    s.name AS supplier_name,
-    s.rating AS supplier_rating,
-    q.id AS quote_id,
-    q.quotation_reference,
-    q.total_price,
-    q.discount,
-    q.shipping_cost,
-    (q.total_price - COALESCE(q.discount, 0) + COALESCE(q.shipping_cost, 0)) AS calculated_net_total,
-    q.currency,
-    q.delivery_time,
-    q.warranty_period,
-    q.payment_terms,
-    q.needs_review,
-    q.status AS quote_status
-FROM quotes q
-JOIN suppliers s ON q.supplier_id = s.id
-JOIN purchase_requests pr ON q.request_id = pr.id;
+CREATE TABLE rfq_invitations (
+  id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  supplier_id uuid NOT NULL,
+  sent_at timestamp with time zone,
+  deadline_date date,
+  status character varying
+);
 
--- -------------------------------------------------------------
--- 12. الفهارس لتحسين الأداء (Indexes)
--- -------------------------------------------------------------
-CREATE INDEX IF NOT EXISTS idx_suppliers_category ON suppliers(category);
-CREATE INDEX IF NOT EXISTS idx_quotes_request_id ON quotes(request_id);
-CREATE INDEX IF NOT EXISTS idx_quote_items_quote_id ON quote_items(quote_id);
-CREATE INDEX IF NOT EXISTS idx_rfq_invitations_req ON rfq_invitations(request_id);
-CREATE INDEX IF NOT EXISTS idx_quote_files_hash ON quote_files(file_hash);
-CREATE INDEX IF NOT EXISTS idx_audit_logs_ref ON audit_logs(operation_reference);
+CREATE TABLE rfqs (
+  id uuid NOT NULL,
+  deadline_date date,
+  status character varying,
+  sent_at timestamp with time zone,
+  supplier_id uuid NOT NULL,
+  request_id uuid NOT NULL
+);
+
+CREATE TABLE spec_requirements (
+  request_item_id uuid NOT NULL,
+  id uuid NOT NULL,
+  is_mandatory boolean NOT NULL,
+  required_value text,
+  unit text,
+  requirement_text text NOT NULL,
+  attribute_name text,
+  created_at timestamp with time zone NOT NULL
+);
+
+CREATE TABLE suppliers (
+  category character varying NOT NULL,
+  is_active boolean,
+  created_at timestamp with time zone,
+  rating numeric,
+  phone character varying,
+  email character varying NOT NULL,
+  name character varying NOT NULL,
+  id uuid NOT NULL
+);
+
+CREATE TABLE view_quote_comparisons (
+  quotation_reference character varying,
+  supplier_name character varying,
+  evidence_snippets jsonb,
+  needs_review boolean,
+  open_flags_count bigint,
+  request_id uuid,
+  supplier_id uuid,
+  supplier_rating numeric,
+  quote_id uuid,
+  total_price numeric,
+  discount numeric,
+  shipping_cost numeric,
+  vat_amount numeric,
+  calculated_net_total numeric,
+  currency character varying,
+  delivery_time character varying,
+  warranty_period character varying,
+  payment_terms text,
+  extraction_mode text,
+  review_reason text,
+  quote_status character varying,
+  confidence_score numeric,
+  request_title character varying
+);
